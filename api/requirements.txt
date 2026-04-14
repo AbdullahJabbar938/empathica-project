@@ -1,0 +1,8 @@
+fastapi>=0.104.0
+uvicorn>=0.24.0
+pydantic>=2.5.0
+python-multipart>=0.0.6
+# Add your ML dependencies here
+torch>=2.0.0  # if using PyTorch
+transformers>=4.35.0  # if using HuggingFace
+numpy>=1.24.0

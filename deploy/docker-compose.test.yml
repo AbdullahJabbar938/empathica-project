@@ -1,0 +1,29 @@
+# docker-compose.test.yml
+version: '3.8'
+services:
+  # Test Database
+  test-mongodb:
+    image: mongo:6
+    environment:
+      - MONGO_INITDB_DATABASE=empathica_test
+  
+  # Test Redis
+  test-redis:
+    image: redis:7-alpine
+  
+  # Test Backend
+  test-backend:
+    build:
+      context: ./api
+      dockerfile: Dockerfile.test
+    environment:
+      - NODE_ENV=test
+      - MONGODB_URI=mongodb://test-mongodb:27017/empathica_test
+      - REDIS_URL=redis://test-redis:6379
+      - JWT_SECRET=test_secret
+  
+  # Test AI Service (Mock)
+  test-ai-service:
+    image: mockserver/mockserver
+    ports:
+      - "8000:1080"

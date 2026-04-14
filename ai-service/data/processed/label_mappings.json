@@ -1,0 +1,25 @@
+{
+  "emotion_to_label": {
+    "stress": 0,
+    "joy": 1,
+    "anger": 2,
+    "anxiety": 3,
+    "sadness": 4,
+    "neutral": 5,
+    "surprise": 6,
+    "love": 7,
+    "fear": 8
+  },
+  "label_to_emotion": {
+    "0": "stress",
+    "1": "joy",
+    "2": "anger",
+    "3": "anxiety",
+    "4": "sadness",
+    "5": "neutral",
+    "6": "surprise",
+    "7": "love",
+    "8": "fear"
+  },
+  "num_classes": 9
+}

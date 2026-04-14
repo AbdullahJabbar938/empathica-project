@@ -1,0 +1,17 @@
+Dataset Analysis Report
+========================================
+Total samples: 8552
+Unique emotions: 9
+Emotions: neutral, anger, anxiety, sadness, joy, surprise, love, stress, fear
+
+Emotion Distribution:
+emotion
+stress      1036
+joy          967
+sadness      966
+anxiety      966
+anger        966
+neutral      965
+surprise     965
+love         965
+fear         756

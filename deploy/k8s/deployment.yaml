@@ -1,0 +1,227 @@
+# deploy/k8s/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: empathica-backend
+  namespace: empathica
+  labels:
+    app: empathica
+    component: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: empathica
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: empathica
+        component: backend
+    spec:
+      serviceAccountName: empathica-sa
+      containers:
+      - name: backend
+        image: ghcr.io/your-org/empathica/backend:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 5000
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: empathica-secrets
+              key: mongodb-uri
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: empathica-secrets
+              key: jwt-secret
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: empathica-config
+              key: redis-url
+        - name: AI_SERVICE_URL
+          value: "http://empathica-ai-service.empathica.svc.cluster.local:8000"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        volumeMounts:
+        - name: uploads
+          mountPath: /app/uploads
+        - name: logs
+          mountPath: /app/logs
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: empathica-uploads-pvc
+      - name: logs
+        emptyDir: {}
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: empathica-ai-service
+  namespace: empathica
+  labels:
+    app: empathica
+    component: ai-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: empathica
+      component: ai-service
+  template:
+    metadata:
+      labels:
+        app: empathica
+        component: ai-service
+    spec:
+      containers:
+      - name: ai-service
+        image: ghcr.io/your-org/empathica/ai-service:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8000
+        env:
+        - name: MODEL_PATH
+          value: "/app/models"
+        - name: USE_ONNX
+          value: "true"
+        - name: WORKERS
+          value: "4"
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "1"
+          limits:
+            memory: "2Gi"
+            cpu: "2"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        volumeMounts:
+        - name: models
+          mountPath: /app/models
+      volumes:
+      - name: models
+        persistentVolumeClaim:
+          claimName: empathica-models-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: empathica-backend
+  namespace: empathica
+  labels:
+    app: empathica
+    component: backend
+spec:
+  selector:
+    app: empathica
+    component: backend
+  ports:
+  - port: 80
+    targetPort: 5000
+    protocol: TCP
+    name: http
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: empathica-ai-service
+  namespace: empathica
+  labels:
+    app: empathica
+    component: ai-service
+spec:
+  selector:
+    app: empathica
+    component: ai-service
+  ports:
+  - port: 80
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: empathica-ingress
+  namespace: empathica
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+spec:
+  tls:
+  - hosts:
+    - empathica.app
+    - www.empathica.app
+    secretName: empathica-tls
+  rules:
+  - host: empathica.app
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: empathica-backend
+            port:
+              number: 80
+      - path: /ai
+        pathType: Prefix
+        backend:
+          service:
+            name: empathica-ai-service
+            port:
+              number: 80
+  - host: www.empathica.app
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: empathica-backend
+            port:
+              number: 80

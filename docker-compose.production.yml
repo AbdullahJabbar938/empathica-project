@@ -1,0 +1,169 @@
+# docker-compose.production.yml
+version: '3.8'
+
+services:
+  # MongoDB
+  mongodb:
+    image: mongo:6
+    container_name: empathica-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: empathica
+    volumes:
+      - mongodb_data:/data/db
+      - ./deploy/mongodb/init.js:/docker-entrypoint-initdb.d/init.js:ro
+    networks:
+      - empathica-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    command: --wiredTigerCacheSizeGB 1.5 --bind_ip_all
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: empathica-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - empathica-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # AI Service
+  ai-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ai-builder
+    image: empathica/ai-service:${TAG:-latest}
+    container_name: empathica-ai
+    restart: unless-stopped
+    environment:
+      - MODEL_PATH=/app/models/emotion_distilbert_finetuned
+      - USE_ONNX=false
+      - PORT=8000
+      - WORKERS=4
+      - LOG_LEVEL=info
+    volumes:
+      - ai_models:/app/models
+    networks:
+      - empathica-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2'
+        reservations:
+          memory: 1G
+          cpus: '1'
+
+  # Backend API
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-builder
+    image: empathica/backend:${TAG:-latest}
+    container_name: empathica-backend
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5000
+      - MONGODB_URI=mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/empathica?authSource=admin
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRE=7d
+      - AI_SERVICE_URL=http://ai-service:8000
+      - AI_API_KEY=${AI_API_KEY}
+      - CORS_ORIGINS=${CORS_ORIGINS}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+    volumes:
+      - uploads:/app/backend/uploads
+      - logs:/app/backend/logs
+    networks:
+      - empathica-network
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "/app/backend/health-check.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+
+  # Frontend (Nginx)
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend-builder
+    image: empathica/frontend:${TAG:-latest}
+    container_name: empathica-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/ssl:/etc/nginx/ssl:ro
+      - frontend_logs:/var/log/nginx
+    networks:
+      - empathica-network
+    depends_on:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+        reservations:
+          memory: 128M
+          cpus: '0.25'
+
+volumes:
+  mongodb_data:
+  redis_data:
+  ai_models:
+  uploads:
+  logs:
+  frontend_logs:
+
+networks:
+  empathica-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

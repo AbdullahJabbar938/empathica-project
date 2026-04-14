@@ -1,0 +1,9 @@
+node_modules/
+.env
+dist/
+build/
+.next/
+coverage/
+*.log
+ai-service/models/
+*.safetensors
